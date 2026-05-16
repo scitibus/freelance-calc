@@ -1,0 +1,118 @@
+---
+id: d6dd66e8-08ca-4c03-92cc-dfc60d85bd04
+---
+flowchart TD
+    %% Définition des styles
+    classDef input fill:#e1f5fe,stroke:#01579b,stroke-width:2px;
+    classDef process fill:#fff9c4,stroke:#fbc02d,stroke-width:2px;
+    classDef output fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px;
+    classDef tax fill:#ffebee,stroke:#c62828,stroke-width:2px;
+    classDef net fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px;
+
+    %% --- ENTRÉES ---
+    subgraph Inputs ["Entrées Utilisateur"]
+        CA["Chiffre d'Affaires HT"]:::input
+        Charges["Charges d'Exploitation"]:::input
+        RemBrute["Rémunération Brute Gérant"]:::input
+        Capital["Capital Social"]:::input
+        Dividendes["Dividendes Distribués"]:::input
+        Parts["Nombre de Parts Fiscales"]:::input
+        ACRE["Option ACRE"]:::input
+    end
+
+    %% --- PHASE 1 : COTISATIONS SOCIALES (TNS) ---
+    subgraph Phase1 ["Phase 1 : Cotisations Sociales Gérant"]
+        direction TB
+        CalcAssiette["Calcul Assiette Unique<br/>(Brut - 26%)"]:::process
+        AppliqueTaux["Application Taux TNS<br/>(Maladie, Retraite, CSG/CRDS...)"]:::process
+        AppliqueACRE{"ACRE ?"}:::process
+
+        CalcAssiette --> AppliqueTaux
+        AppliqueTaux --> AppliqueACRE
+
+        AppliqueACRE -- Non --> TotalCotSoc["Total Cotisations Sociales"]:::output
+        AppliqueACRE -- Oui --> TotalCotSoc
+    end
+
+    %% --- PHASE 2 : IMPÔT SUR LES SOCIÉTÉS (IS) ---
+    subgraph Phase2 ["Phase 2 : Impôt sur les Sociétés"]
+        direction TB
+        CalcBenefice["Bénéfice Brut<br/>(CA - Charges)"]:::process
+        CalcResultat["Résultat Imposable<br/>(Bénéfice - RemBrute - CotSoc)"]:::process
+        VerifPME{"Éligible PME ?"}:::process
+        CalcIS["Calcul IS<br/>(15% ou 25%)"]:::process
+
+        CalcBenefice --> CalcResultat
+        CalcResultat --> VerifPME
+        VerifPME -- Oui --> CalcIS
+        VerifPME -- Non --> CalcIS
+        CalcIS --> IS_Du["IS à Payer"]:::tax
+        CalcIS --> BeneficeNet["Bénéfice Net Distribuable"]:::output
+    end
+
+    %% --- PHASE 3 : DIVIDENDES & IMPÔT PERSONNEL ---
+    subgraph Phase3 ["Phase 3 : Dividendes & IR Personnel"]
+        direction TB
+
+        %% Sous-flux Dividendes
+        CalcSeuil["Seuil 10% Capital"]:::process
+        CalcDivTNS{"Div > Seuil ?"}:::process
+        CotDiv["Cotisations TNS sur Excédent"]:::tax
+        TaxeDiv["Impôt Dividendes<br/>(PFU 30% ou Barème)"]:::tax
+
+        CalcSeuil --> CalcDivTNS
+        CalcDivTNS -- Oui --> CotDiv
+        CalcDivTNS -- Non --> TaxeDiv
+        CotDiv --> TaxeDiv
+
+        %% Sous-flux Revenu Personnel
+        NetAvantIR["Rem Nette Avant IR<br/>(Brut - CotSoc)"]:::process
+        RevImposable["Revenu Imposable Total<br/>(Net + Div Imposables + Autres)"]:::process
+        CalcIR["Calcul IR Personnel<br/>(Barème Progressif + Parts)"]:::process
+        IR_Perso["IR à Payer"]:::tax
+
+        NetAvantIR --> RevImposable
+        TaxeDiv -.-> RevImposable
+        RevImposable --> CalcIR
+        CalcIR --> IR_Perso
+
+        %% Synthèse
+        RevNetFinal["Revenu Net Final<br/>(Net + Div - IR - Taxes Div)"]:::net
+    end
+
+    %% --- FLUX PRINCIPAUX ---
+    CA --> CalcBenefice
+    Charges --> CalcBenefice
+
+    RemBrute --> CalcAssiette
+    RemBrute --> CalcResultat
+
+    TotalCotSoc --> CalcResultat
+    TotalCotSoc --> NetAvantIR
+
+    BeneficeNet --> CalcSeuil
+
+    Dividendes --> CalcSeuil
+    Dividendes --> TaxeDiv
+
+    Parts --> CalcIR
+    ACRE --> AppliqueACRE
+
+    %% --- SORTIES FINALES ---
+    TotalCotSoc -->|"Flux Sortant"| TotalCotSoc_Label["Total Charges Sociales"]:::output
+    IS_Du -->|"Flux Sortant"| IS_Du_Label["Total Impôt Sociétés"]:::tax
+    IR_Perso -->|"Flux Sortant"| IR_Perso_Label["Total Impôt Personnel"]:::tax
+    TaxeDiv -->|"Flux Sortant"| TaxeDiv_Label["Taxes Dividendes"]:::tax
+    RevNetFinal -->|"Flux Sortant"| RevNetFinal_Label["Revenu Net du Gérant"]:::net
+
+    %% Liaisons logiques supplémentaires
+    CalcDivTNS -.->|"Si excédent"| CotDiv
+    CalcIR -.->|"Si TMI bas"| TaxeDiv_Option["Option Barème"]:::process
+    TaxeDiv_Option -.->|"Impacte"| RevImposable
+
+    %% Annotations
+    note1["Note : Les cotisations sociales sont une charge déductible pour l'IS"]
+    note2["Note : Les dividendes > 10% du capital subissent une double imposition sociale"]
+
+    CalcResultat -.-> note1
+    CalcDivTNS -.-> note2
