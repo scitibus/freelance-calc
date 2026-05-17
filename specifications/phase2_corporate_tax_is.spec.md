@@ -1,10 +1,8 @@
 # Technical Specification: Corporate Tax (IS) Calculation
 
-**Document Version:** 1.0  
-**Date:** 16 May 2026  
-**Target Audience:** Backend Developers, Compliance Officers, QA Engineers  
-
-**Context:** This component calculates the **Impôt sur les Sociétés (IS)** — corporate income tax — for an EURL under the IS regime, based on the company's taxable profit.
+**Date:** 16 May 2026
+**Context:** Calculation of **Impôt sur les Sociétés (IS)** — corporate income tax — for an EURL under the IS regime, based on the company's taxable profit.
+**Scope:** Computes corporate tax using 2026 brackets (15% reduced rate up to 42 500 €, 25% thereafter). Receives `turnover_ht`, `operating_expenses`, `gross_remuneration`, `total_social_contributions`, and `eligible_reduced_rate`; outputs `is_total`, `net_profit_after_is`, and tax breakdown.
 
 ---
 

@@ -1,10 +1,8 @@
 # Technical Specification: Personal Income Tax (IR) Calculation
 
-**Document Version:** 1.0  
-**Date:** 16 May 2026  
-**Target Audience:** Backend Developers, Compliance Officers, QA Engineers  
-
-**Context:** This component calculates the **Impôt sur le Revenu (IR)** — personal income tax — for the *Gérant Majoritaire Unique* of an EURL under the IS regime, based on the **net taxable income** (salary + dividends) and the manager's personal situation.
+**Date:** 16 May 2026
+**Context:** Calculation of **Impôt sur le Revenu (IR)** — personal income tax — for the *Gérant Majoritaire Unique* of an EURL under the IS regime, based on the **net taxable income** (salary + dividends) and the manager's personal situation.
+**Scope:** Computes progressive income tax using 2026 brackets, décote, and quotient familial. Receives `net_remuneration_before_ir`, `dividends_taxable_base`, `other_household_income`, `tax_household_shares`, and `dividend_option`; outputs `net_personal_income_tax` and full bracket breakdown.
 
 ---
 
@@ -102,6 +100,8 @@ Where the brackets for 2026 are:
 | 3 | 29 579 € | 84 577 € | 30 % |
 | 4 | 84 577 € | 181 917 € | 41 % |
 | 5 | 181 917 € | ∞ | 45 % |
+
+> **Note:** for this calculation, values are rounded to the nearest integer
 
 ### Step 5: Calculate Gross Tax
 

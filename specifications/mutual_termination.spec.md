@@ -1,10 +1,8 @@
 # Technical Specification: Employment Benefits Estimation Component (SYNTEC Cadres)
 
-**Document Version:** 1.0  
-**Date:** 16 May 2026  
-**Target Audience:** Backend Developers, Compliance Officers, QA Engineers  
-
+**Date:** 16 May 2026
 **Context:** Calculation of *Indemnité de Rupture Conventionnelle* (Conventional Termination Indemnity) for *Cadres* (Executives) under the French SYNTEC Collective Bargaining Agreement (*Convention Collective Nationale des Entreprises de Conseil et de Technologies de l'Information*).
+**Scope:** Computes the legal minimum indemnity and the SYNTEC conventional indemnity, returning the higher of the two. Receives `gross_monthly_salary`, `seniority_years`, `seniority_months`, and `salary_history`; outputs `final_indemnity_gross` with full calculation breakdown.
 
 ---
 

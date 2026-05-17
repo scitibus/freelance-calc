@@ -1,10 +1,8 @@
 # Technical Specification: Gérant Social Charges Calculation (TNS)
 
-**Document Version:** 1.0  
-**Date:** 16 May 2026  
-**Target Audience:** Backend Developers, Compliance Officers, QA Engineers  
-
-**Context:** This component calculates the **social security contributions (cotisations sociales)** for a *Gérant Majoritaire Unique* (sole majority managing director) of an EURL under the *Impôt sur les Sociétés* (IS) regime, with TNS (Travailleur Non Salarié) status.
+**Date:** 16 May 2026
+**Context:** Calculation of **social security contributions (cotisations sociales)** for a *Gérant Majoritaire Unique* (sole majority managing director) of an EURL under the *Impôt sur les Sociétés* (IS) regime, with TNS (Travailleur Non Salarié) status.
+**Scope:** Computes mandatory social contributions on the manager's gross remuneration using the 2026 single assessment base. Receives `gross_remuneration`, `pass_amount`, and `acre_applies`; outputs `total_social_contributions`, `net_remuneration_before_ir`, and full contribution breakdown.
 
 ---
 
@@ -41,7 +39,7 @@ The component requires the following validated inputs:
 | Parameter | Value | Details |
 | :-------- | :---- | :------ |
 | **Flat-Rate TNS Allowance Rate** | 26 % | Applied to gross remuneration |
-| **Allowance Cap Multiplier** | 1,3 × PASS | Maximum abatement amount |
+| **Allowance Cap Multiplier** | 1,3 | Maximum abatement amount (as a multiple of PASS) |
 | **Sickness/Maternity Rate** | Progressive (1,5 % to 8,5 %) | Variable rate based on assessment/PASS ratio |
 | **Basic Pension Rate** | 17,75 % | Includes disability-death component |
 | **Supplementary Pension Rate** | ~6 % to 7 % | Depending on professional category |
