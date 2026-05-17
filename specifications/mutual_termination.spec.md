@@ -1,23 +1,23 @@
 # Technical Specification: Employment Benefits Estimation Component (SYNTEC Cadres)
 
 **Date:** 16 May 2026
-**Context:** Calculation of *Indemnité de Rupture Conventionnelle* (Conventional Termination Indemnity) for *Cadres* (Executives) under the French SYNTEC Collective Bargaining Agreement (*Convention Collective Nationale des Entreprises de Conseil et de Technologies de l'Information*).
+**Context:** Calculation of Indemnité de Rupture Conventionnelle (Conventional Termination Indemnity) for Cadres (Executives) under the French SYNTEC Collective Bargaining Agreement (Convention Collective Nationale des Entreprises de Conseil et de Technologies de l'Information, IDCC 1486).
 **Scope:** Computes the legal minimum indemnity and the SYNTEC conventional indemnity, returning the higher of the two. Receives `gross_monthly_salary`, `seniority_years`, `seniority_months`, and `salary_history`; outputs `final_indemnity_gross` with full calculation breakdown.
 
 ---
 
 ## 1. Overview
 
-This component is designed to estimate the financial compensation due to an employee upon a *Rupture Conventionnelle* (mutual termination agreement). The calculation must adhere to French Labor Law (*Code du Travail*) and the specific provisions of the SYNTEC Collective Agreement.
+This component estimates the financial compensation due to an employee upon a *Rupture Conventionnelle* (mutual termination agreement). The calculation adheres to French Labor Law (Code du Travail) and the specific provisions of the SYNTEC Collective Agreement as amended by **Avenant n°46 du 16 juillet 2021** and **Avenant n°2 du 27 octobre 2022**.
 
-The system must calculate the **legal minimum indemnity** and the **conventional indemnity**, returning the **higher of the two** as the mandatory minimum payout. While parties may negotiate a higher amount, this component calculates the statutory floor.
+The system calculates the legal minimum indemnity and the conventional indemnity, returning the higher of the two as the mandatory minimum payout. While parties may negotiate a higher amount, this component calculates the statutory floor.
 
 ### Scope Constraints
 
-- **Target Profile:** *Cadres* (Executives).
-- **Collective Agreement:** SYNTEC (IDCC 1486).
+- **Target Profile:** Cadres (Executives, Ingénieurs-Cadres).
+- **Collective Agreement:** SYNTEC (IDCC 1486), post-Avenant 46.
 - **Jurisdiction:** France.
-- **Exclusions:** This component does **not** calculate notice period indemnities (*indemnité compensatrice de préavis*), paid leave indemnities (*indemnité compensatrice de congés payés*), or specific company-level bonuses unless explicitly configured as part of the "Reference Salary."
+- **Exclusions:** This component does not calculate notice period indemnities (*indemnité compensatrice de préavis*), paid leave indemnities (*indemnité compensatrice de congés payés*), or specific company-level bonuses unless explicitly configured as part of the "Reference Salary."
 
 ---
 
@@ -26,122 +26,145 @@ The system must calculate the **legal minimum indemnity** and the **conventional
 The component requires the following validated inputs:
 
 | Parameter | Type | Description | Validation Rules |
-| :--- | :--- | :--- | :--- |
-| `gross_monthly_salary` | `Decimal` | The reference gross monthly salary. | Must be > 0. Must represent the average of the last 12 months (or 3 months if better for the employee). Includes base salary, regular bonuses, and overtime. |
-| `seniority_years` | `Float` | Total continuous service duration in years. | Must be >= 0. Fractional years must be preserved for calculation (e.g., 3.5 years). |
-| `seniority_months` | `Integer` | Additional months beyond full years. | Optional if `seniority_years` is precise. Used for rounding logic. |
-| `salary_history` | `Array` | (Optional) List of monthly gross salaries for the last 12 months. | Required if the system needs to calculate the average automatically. |
+|---|---|---|---|
+| `gross_monthly_salary` | Decimal | The reference gross monthly salary. | Must be > 0. Determined per §3.1 (12-month or 3-month average, whichever is more favorable). Includes base salary, regular bonuses, and overtime. |
+| `seniority_years` | Float | Total continuous service duration in full years. | Must be ≥ 0. |
+| `seniority_months` | Integer | Additional months beyond full years (0–11). | Must be ≥ 0 and ≤ 11. |
+| `salary_history` | Array\<Decimal\> | (Optional) List of monthly gross salaries for the last 12 months. | Required if the system needs to compute the reference salary automatically. Each entry must be ≥ 0. |
+
+> **Derived value:** `total_seniority_months = seniority_years × 12 + seniority_months`. Fractional years are expressed as `total_seniority_months / 12`.
 
 ---
 
 ## 3. Calculation Logic
 
-The calculation follows a hierarchical logic: **Legal Minimum vs. Conventional Minimum**. The final result is the **maximum** of these two values.
+The calculation follows a hierarchical logic: Legal Minimum vs. Conventional Minimum. The final result is the maximum of these two values.
 
 ### 3.1. Reference Salary Determination
 
-Before applying formulas, the `reference_salary` must be normalized.
+Per Article R1234-4 of the Code du Travail, the reference salary is the most favorable of:
 
-- **Standard Rule:** Average of the last 12 months of gross remuneration.
-- **Alternative Rule:** If the average of the last 3 months is higher, use the 3-month average (favorable to the employee principle).
-- **Components:** Base salary, regular bonuses, commissions, and overtime.
-- **Exclusions:** One-off bonuses not tied to regular performance, expense reimbursements.
+- **12-month average:** The monthly average of gross remuneration over the twelve months preceding the notification of the rupture.
+- **3-month average:** The monthly average of gross remuneration over the three months preceding the notification.
 
-### 3.2. Legal Minimum Indemnity (*Indemnité Légale*)
+If the employee's seniority is less than 12 months, the 12-month average is computed over the actual period of employment.
 
-Based on **Article L. 1234-9** of the French Labor Code.
+**Included:** Base salary, regular bonuses, commissions, and habitual overtime.
+**Excluded:** One-off bonuses not tied to regular performance, expense reimbursements, severance or indemnity payments.
+
+```
+reference_salary = MAX(average_12_months, average_3_months)
+```
+
+### 3.2. Legal Minimum Indemnity (Indemnité Légale)
+
+Based on **Article L1234-9** and **Article R1234-2** of the Code du Travail.
+
+Minimum seniority: **8 months** (since the Macron ordinances of 2017; per Art. L1234-9). Below 8 months, the legal indemnity is 0.
 
 **Formula:**
 
 ```
-I_legal = (S × 1/4 × Y_10) + (S × 1/3 × Y_>10)
+Y_fraction = total_seniority_months / 12
+
+If Y_fraction < 8/12:
+    I_legal = 0
+Else:
+    Y_10   = MIN(Y_fraction, 10)
+    Y_gt10 = MAX(0, Y_fraction - 10)
+    I_legal = (S × 1/4 × Y_10) + (S × 1/3 × Y_gt10)
 ```
 
 Where:
 
 - `S` = Reference Monthly Gross Salary.
-- `Y_10` = Number of years of service up to 10 years.
-- `Y_>10` = Number of years of service exceeding 10 years.
+- `Y_10` = Years of service up to 10 years (fractional).
+- `Y_gt10` = Years of service exceeding 10 years (fractional).
 
-#### Rounding Rule
+**Fractional years:** Per Article R1234-1, incomplete years are calculated proportionally to the number of complete months. The linear method is used — fractional years are kept as decimals, not rounded up.
 
-Seniority is calculated in full years. Any fraction of a year is rounded up to the next full year for the purpose of this calculation (e.g., 3 years and 2 months counts as 4 years).
+### 3.3. Conventional Minimum Indemnity (Indemnité Conventionnelle SYNTEC)
 
-> **Note:** Some interpretations calculate fractions linearly, but the strict legal interpretation for the minimum often rounds up to the nearest month or year depending on specific judicial precedents. For this spec, we adopt the **linear calculation method** (fractional years are kept as decimals) as it is the standard for modern payroll engines, unless a specific "round up" flag is enabled.
+Based on the SYNTEC Collective Agreement (IDCC 1486), Article 4.5 as modified by **Avenant n°46 du 16 juillet 2021** and confirmed by **Avenant n°2 du 27 octobre 2022**.
 
-> **Correction for Spec:** The standard legal practice is to calculate based on the exact duration in months, then convert to years.
+**Two-tier formula for Ingénieurs-Cadres:**
 
-```
-TotalMonths = Years × 12 + Months
-YearsFraction = TotalMonths / 12
-```
-
-Apply formula using `YearsFraction`.
-
-### 3.3. Conventional Minimum Indemnity (*Indemnité Conventionnelle SYNTEC*)
-
-Based on the SYNTEC Collective Agreement (**Article 12.2** or equivalent current provision for *Cadres*).
-
-**Formula:**
+| Seniority | Rate per Year | Applied To |
+|---|---|---|
+| < 2 years | 1/4 month of salary | Each year of presence |
+| ≥ 2 years | 1/3 month of salary | All years of presence (retroactive to year 1) |
 
 ```
-I_syn = S × 1/3 × Y_total
+Y_fraction = total_seniority_months / 12
+
+If Y_fraction < 8/12:
+    I_syn = 0
+Else if Y_fraction < 2:
+    I_syn = S × 1/4 × Y_fraction
+Else:
+    I_syn = S × 1/3 × Y_fraction
 ```
 
-Where:
+**Cap rule:** The 12-month cap for cadres has been **abolished** by Avenant n°46 (effective 1 May 2023). There is **no cap** on the SYNTEC conventional indemnity for Ingénieurs-Cadres in 2026.
 
-- `S` = Reference Monthly Gross Salary.
-- `Y_total` = Total years of seniority (including fractions).
-
-#### Cap Rule
-
-The SYNTEC agreement historically caps this indemnity at **12 months** of gross salary for *Cadres*.
-
-> **Constraint:** If `(S × 1/3 × Y_total) > (S × 12)`, then `I_syn = S × 12`.
+> ⚠️ **Historical note:** Prior to Avenant n°46, the SYNTEC indemnity for cadres was capped at 12 months of salary. This cap was removed to align with the legal indemnity, which has no cap. The legal indemnity (1/4 then 1/3) naturally grows without bound, so the conventional indemnity must also be uncapped to remain meaningful as a comparison baseline.
 
 ### 3.4. Final Determination
 
-The component must output the higher value:
+Per **Article L1237-13** of the Code du Travail, the rupture conventionnelle indemnity cannot be less than the legal minimum. The employer must pay the higher of the legal and conventional amounts:
 
 ```
-I_final = max(I_legal, I_syn)
+I_final = MAX(I_legal, I_syn)
 ```
 
 **Logic Flow:**
 
-1. Calculate `I_legal` using the tiered rate (1/4 for first 10 years, 1/3 thereafter).
-2. Calculate `I_syn` using the flat rate (1/3) with a 12-month cap.
-3. Compare and select the maximum.
+1. Compute `reference_salary` per §3.1.
+2. Compute `I_legal` using the tiered rate (1/4 for first 10 years, 1/3 thereafter) per §3.2.
+3. Compute `I_syn` using the two-tier SYNTEC rate per §3.3 (no cap).
+4. Return `MAX(I_legal, I_syn)` with full breakdown.
 
 ---
 
 ## 4. Edge Cases and Special Scenarios
 
-### 4.1. Seniority Less Than 1 Year
+### 4.1. Seniority Less Than 8 Months
 
-- **Legal:** No indemnity is due if seniority < 1 year (unless specific company policy applies, but the law sets the floor at 1 year).
-- **SYNTEC:** The agreement generally requires at least 1 year of seniority to trigger the indemnity.
-- **Action:** If `seniority_years < 1.0`, return **0**.
+- **Legal:** Per Article L1234-9, the *indemnité légale de licenciement* requires a minimum of 8 months of continuous seniority. Below this threshold, the legal indemnity is 0.
+- **SYNTEC:** The conventional indemnity similarly requires a minimum of 8 months to apply.
+- **Rupture conventionnelle specific:** Per Service-Public.fr (F31539), there is no minimum seniority condition for the *rupture conventionnelle* indemnity itself — however, the negotiated amount cannot be less than the legal minimum, which is 0 below 8 months. Parties may still agree on a contractual amount, but this falls outside the scope of this component.
+- **Action:** If `total_seniority_months < 8`, return `I_legal = 0`, `I_syn = 0`, `I_final = 0`.
 
-### 4.2. High Earners (*Plafond de la Sécurité Sociale*)
+### 4.2. Seniority Between 8 Months and 2 Years
 
-The calculation uses Gross Salary **without a ceiling** for the *Rupture Conventionnelle* indemnity itself (unlike some other severance types). However, the tax exemption limit (see [Section 5](#5-output-specifications)) is capped. The calculation component should output the gross amount; tax logic is a separate downstream module.
+This is the range where the legal and SYNTEC formulas diverge most significantly:
 
-### 4.3. Fractional Years Precision
+- **Legal:** 1/4 month per year → e.g., at 1.5 years: 1.5 × 0.25 = 0.375 months
+- **SYNTEC:** 1/4 month per year (same rate, since < 2 years) → identical result
 
-The system must handle floating-point precision carefully.
+Both formulas yield the same amount in this range. The MAX operation returns either.
 
-> **Example:** 10 years and 6 months = 10.5 years.
+### 4.3. Seniority Between 2 and 10 Years
 
-**Legal Formula Application:**
+- **Legal:** 1/4 month per year → e.g., at 5 years: 5 × 0.25 = 1.25 months
+- **SYNTEC:** 1/3 month per year (applied to all years) → e.g., at 5 years: 5 × 0.333 = 1.667 months
 
-1. First 10 years: `10 × 0.25 = 2.5` months salary.
-2. Remaining 0.5 years: `0.5 × 0.333... = 0.166...` months salary.
-3. **Total:** ~2.66 months salary.
+The SYNTEC conventional indemnity is **always more favorable** in this range.
 
-### 4.4. Dismissal vs. Mutual Termination
+### 4.4. Seniority Above 10 Years
 
-This component is strictly for *Rupture Conventionnelle*. If the scenario is a *Licenciement* (Dismissal), the calculation is identical for the *indemnité légale*, but the *indemnité conventionnelle* might differ slightly in application or negotiation context. The system must flag if the input context is not "Mutual Termination".
+- **Legal:** 1/4 for first 10 years + 1/3 for remaining years
+- **SYNTEC:** 1/3 for all years
+
+The SYNTEC conventional indemnity remains **more favorable** because the 1/3 rate applies retroactively to the first 10 years as well.
+
+### 4.5. High Earners (Plafond de la Sécurité Sociale)
+
+The calculation uses Gross Salary without a ceiling for the Rupture Conventionnelle indemnity itself. Tax and social contribution exemptions are handled downstream (see §6). This component outputs the gross amount only.
+
+### 4.6. Dismissal vs. Mutual Termination
+
+This component is strictly for **Rupture Conventionnelle**. If the scenario is a *Licenciement* (Dismissal), the calculation of the *indemnité légale* is identical, but the *indemnité conventionnelle* may differ slightly in application context. The system must flag if the input context is not "Mutual Termination."
 
 ---
 
@@ -152,80 +175,138 @@ The component shall return a structured JSON object containing:
 ```json
 {
   "reference_salary": 5000.00,
-  "seniority_years": 12.5,
+  "seniority_years": 12,
+  "seniority_months": 6,
+  "total_seniority_fraction": 12.5,
   "calculation_breakdown": {
     "legal_minimum": {
       "formula_applied": "1/4 for first 10y, 1/3 for remainder",
-      "amount": 4583.33,
-      "months_equivalent": 0.916
+      "years_up_to_10": 10.0,
+      "years_beyond_10": 2.5,
+      "amount": 16666.67,
+      "months_equivalent": 3.333
     },
-    "synthetic_minimum": {
-      "formula_applied": "1/3 per year (capped at 12)",
-      "raw_amount": 5000.00,
-      "capped_amount": 5000.00,
-      "months_equivalent": 1.0,
+    "syntec_conventional": {
+      "formula_applied": "1/3 per year (seniority >= 2y, no cap)",
+      "rate_applied": 0.3333,
+      "raw_amount": 20833.33,
+      "capped_amount": null,
+      "months_equivalent": 4.167,
       "cap_applied": false
     }
   },
-  "final_indemnity_gross": 5000.00,
+  "final_indemnity_gross": 20833.33,
+  "applicable_source": "SYNTEC_CONVENTIONAL",
   "currency": "EUR",
-  "tax_status_note": "Amount up to legal minimum is generally tax-exempt. Amounts above may be subject to specific social contributions.",
+  "tax_status_note": "Exempt from IR up to the highest of: legal/conventional minimum, 50% of total indemnity, or 2× annual PASS (96 120 € in 2026). Absolute cap: 6× PASS (288 360 €). See §6 for details.",
   "warning_flags": []
 }
 ```
 
+### Output Fields
+
+| Field | Description |
+|---|---|
+| `reference_salary` | The reference monthly gross salary used for calculation |
+| `seniority_years` | Input full years of seniority |
+| `seniority_months` | Input additional months |
+| `total_seniority_fraction` | Computed fractional seniority in years |
+| `calculation_breakdown.legal_minimum` | Full breakdown of the legal calculation |
+| `calculation_breakdown.syntec_conventional` | Full breakdown of the SYNTEC calculation |
+| `final_indemnity_gross` | The higher of legal and conventional amounts |
+| `applicable_source` | Which formula yielded the final amount (`"LEGAL_MINIMUM"` or `"SYNTEC_CONVENTIONAL"`) |
+| `currency` | Currency code (`EUR`) |
+| `tax_status_note` | Summary of tax treatment (informational only) |
+| `warning_flags` | Any warnings (e.g., seniority below 8 months, data quality issues) |
+
 ---
 
-## 6. Tax and Social Contribution Notes (Non-Functional)
+## 6. Tax and Social Contribution Notes (Informational)
 
-While the core component calculates the Gross Indemnity, the system must attach metadata regarding fiscal treatment:
+While this component calculates the Gross Indemnity only, the system must attach metadata regarding fiscal treatment for downstream consumption.
 
-- **Tax Exemption:** The portion of the indemnity up to the legal minimum (or the conventional minimum if higher) is generally exempt from income tax.
-- **Social Contributions:** The portion exceeding the legal minimum is subject to specific social security contributions (CSG/CRDS) and potentially a specific employer contribution (40% on the exempt portion if it exceeds certain thresholds, though this is complex and varies).
+### 6.1. Income Tax Exemption (Article 80 duodecies, CGI)
 
-> **Disclaimer:** The component must output a disclaimer: *"This calculation estimates the gross indemnity. Actual net payment depends on individual tax situations and current fiscal laws."*
+Per **Article 80 duodecies du Code Général des Impôts**, the indemnity is exempt from income tax up to the **highest** of the following three amounts:
+
+1. The legal or conventional minimum indemnity amount.
+2. 50% of the total indemnity received.
+3. 2× the annual PASS (*Plafond Annuel de la Sécurité Sociale*) = 2 × 48 060 = **96 120 €** in 2026.
+
+**Absolute cap:** The total exemption cannot exceed **6× PASS = 288 360 €** in 2026.
+
+Any amount exceeding the exemption threshold is taxable and must be declared as income. The taxpayer may opt for the *système du quotient* (quartering system) to mitigate progressive tax impact.
+
+### 6.2. Social Contributions Exemption (Article L242-1, CSS)
+
+Per **Article L242-1 du Code de la Sécurité Sociale**:
+
+- The portion of the indemnity corresponding to the legal or conventional minimum is **fully exempt** from *cotisations sociales*.
+- The supra-legal/supra-conventional portion is exempt from *cotisations sociales* up to **2× PASS = 96 120 €** in 2026.
+- If the total indemnity exceeds **10× PASS = 480 600 €**, the entire indemnity is subject to *cotisations sociales* (no exemption).
+- An employer contribution (*forfait social*) of **20%** applies to the portion exempt from *cotisations sociales* but exceeding the legal/conventional minimum.
+
+### 6.3. CSG/CRDS
+
+CSG and CRDS apply to the portion of the indemnity that exceeds the legal or conventional minimum, without *abattement d'assiette* for the fraction exceeding 2× PASS.
+
+> **Disclaimer:** The component must output: *"This calculation estimates the gross indemnity. Actual net payment depends on individual tax situations and current fiscal laws."*
 
 ---
 
 ## 7. Sources and References
 
-The following legal texts and official sources form the basis of this specification. Developers must verify against the latest versions of these documents as French labor law is subject to frequent updates.
+All legal texts and official sources below form the basis of this specification. Developers must verify against the latest versions, as French labor law is subject to frequent updates.
 
 ### Code du Travail (French Labor Code)
 
-- **Article L. 1234-9:** Defines the minimum legal indemnity for dismissal/conventional rupture (1/4 month per year for first 10 years, 1/3 thereafter).
-- **Article L. 1237-13:** Governs the *Rupture Conventionnelle* procedure and the requirement for the indemnity to be at least equal to the legal minimum.
+| Reference | Subject | Legifrance URL |
+|---|---|---|
+| Article L1234-9 | Right to legal severance indemnity; minimum 8 months seniority; tiered rate (1/4 then 1/3) | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/article_lc/LEGIARTI000035644154) |
+| Article R1234-1 | Proportional calculation for incomplete years | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/article_lc/LEGIARTI000035644687) |
+| Article R1234-2 | Minimum amounts: 1/4 month per year up to 10 years, 1/3 thereafter | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/article_lc/LEGIARTI000035644692) |
+| Article R1234-4 | Reference salary: most favorable of 12-month or 3-month average | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/article_lc/LEGIARTI000035644695) |
+| Articles L1237-11 to L1237-16 | Rupture conventionnelle procedure and requirements | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/id/LEGISCTA000019071189) |
+| Article L1237-13 | Indemnity cannot be less than the legal minimum | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/article_lc/LEGIARTI000019071182) |
 
-### Convention Collective Nationale des Entreprises de Conseil et de Technologies de l'Information (SYNTEC - IDCC 1486)
+### Code Général des Impôts (CGI)
 
-- **Article 12.2** (or current equivalent): Specifies the indemnity for *Cadres* as 1/3 of monthly salary per year of seniority.
-- **Specific Clause:** The cap of 12 months' salary for executives under SYNTEC.
-- **Source Verification:** Official text available via [Legifrance.gouv.fr](https://www.legifrance.gouv.fr) or the Unitee (Union nationale des entreprises de conseil et de technologies de l'information).
+| Reference | Subject | Legifrance URL |
+|---|---|---|
+| Article 80 duodecies | Income tax exemption for severance/rupture indemnities (three-pronged rule) | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/article_lc/LEGIARTI000006302836) |
 
-### Service-Public.fr (Official Government Portal)
+### Code de la Sécurité Sociale (CSS)
 
-- **Page:** "Rupture conventionnelle : indemnité" (Fiche pratique F31539)
-- **Content:** Confirms the calculation method, the comparison between legal and conventional minima, and the tax exemption rules.
-- **URL:** [https://www.service-public.fr/particuliers/vosdroits/F31539](https://www.service-public.fr/particuliers/vosdroits/F31539)
+| Reference | Subject | Legifrance URL |
+|---|---|---|
+| Article L242-1 | Cotisations sociales exemption for rupture indemnities (2× PASS limit) | [legifrance.gouv.fr](https://legifrance.gouv.fr/codes/article_lc/LEGIARTI000053282401) |
 
-### URSSAF (Social Security Collection Agency)
+### Convention Collective SYNTEC (IDCC 1486)
 
-- **Documentation:** Guidelines on the social contributions applicable to severance pay and rupture conventionnelle indemnities.
-- **Relevance:** Critical for determining the "net" vs "gross" distinction and the 40% employer contribution rule on exempt portions.
+| Reference | Subject | Legifrance URL |
+|---|---|---|
+| Avenant n°46 du 16 juillet 2021 | Abolition of indemnity caps for ETAM (10 months) and IC (12 months); new two-tier formula for cadres | [legifrance.gouv.fr](https://legifrance.gouv.fr/conv_coll/id/KALISCTA000047504922) |
+| Avenant n°2 du 27 octobre 2022 | Confirmation and extension of Avenant n°46 provisions | [legifrance.gouv.fr](https://legifrance.gouv.fr/conv_coll/id/KALITEXT000047006904) |
+| Article 4.5 (post-Avenant 46) | Indemnity formula for Ingénieurs-Cadres: 1/4 month/year (< 2y), 1/3 month/year (≥ 2y, applied to all years), no cap | See Avenant n°46 text above |
 
-### Recent Updates (2024-2025 Context)
+### Official Government Sources
 
-> **Note:** As of 2024/2025, the formulas for the legal minimum have remained stable, but the social security ceiling (*Plafond de la Sécurité Sociale*) changes annually, affecting the tax exemption threshold (though not the gross calculation of the indemnity itself).
->
-> **Reference:** Annual decrees setting the *Plafond Annuel de la Sécurité Sociale* (PASS).
+| Source | Subject | URL |
+|---|---|---|
+| Service-Public.fr — F31539 | Rupture conventionnelle indemnity: calculation, minimum, tax & social exemption rules | [service-public.gouv.fr](https://service-public.gouv.fr/particuliers/vosdroits/F31539) |
+| BOSS.gouv.fr | Régime social des indemnités de rupture (URSSAF operational guidelines) | [boss.gouv.fr](https://boss.gouv.fr/portail/accueil/autres-elements-de-remuneration/indemnites-de-rupture.html) |
+| Code du travail numérique | Article R1234-1 with explanatory notes | [code.travail.gouv.fr](https://code.travail.gouv.fr/code-du-travail/r1234-1) |
+
+### Annual Decrees
+
+| Reference | Subject |
+|---|---|
+| Arrêté du 22 décembre 2025 | Fixation du plafond de la sécurité sociale pour 2026: PASS = 48 060 €, PMSS = 4 005 € |
 
 ---
 
-## 8. Implementation Constraints & Security
+## 8. Change Log
 
-- **Precision:** All monetary calculations must use `Decimal` types (not floating point) to avoid rounding errors. Rounding to the cent (2 decimal places) occurs only at the final step.
-- **Audit Trail:** Every calculation must log the input parameters, the specific version of the law/agreement used (e.g., `"SYNTEC 2024"`), and the intermediate values for audit purposes.
-- **Localization:** The component must support French locale formatting for currency and dates.
-- **No Hardcoded Dates:** The logic must dynamically fetch or be configured with the current year's social security ceiling if tax calculations were included (currently out of scope for the gross calculation, but good practice).
-
-> **Compliance Warning:** This component provides an estimate. The final agreement is a legal contract signed by both parties. The system must display: *"This calculation is an estimate based on current regulations. The final amount is subject to negotiation and legal validation."*
+| Version | Date | Author | Changes |
+|---|---|---|---|
+| 1.0 | 2026-05-16 | System | Initial specification draft. |
