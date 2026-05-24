@@ -1,11 +1,26 @@
-<script setup lang="ts"></script>
+<script setup lang="ts">
+import AppHeader from '@/components/layout/AppHeader.vue'
+import AppSidebar from '@/components/layout/AppSidebar.vue'
+</script>
 
 <template>
-  <h1>You did it!</h1>
-  <p>
-    Visit <a href="https://vuejs.org/" target="_blank" rel="noopener">vuejs.org</a> to read the
-    documentation
-  </p>
+  <el-container class="app-container">
+    <AppHeader />
+    <el-container>
+      <AppSidebar />
+      <el-main>
+        <router-view />
+      </el-main>
+    </el-container>
+  </el-container>
 </template>
 
-<style scoped></style>
+<style scoped>
+.app-container {
+  height: 100vh;
+}
+
+.el-main {
+  background: var(--el-bg-color-page);
+}
+</style>

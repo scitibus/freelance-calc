@@ -44,16 +44,16 @@ the result of each calculation is stored in pinia data store and reused for othe
 
 # technical stack
 
-framework : Vue3 + typescript
-- routing : vue router
-- state management : pinia
-- components : element plus
-css : tailwindcss
-test : vitest
-build : vite
-dependency management : yarn
-code quality : oxlint oxfmt eslint
-translations : vue i18n
+- framework : Vue3 + typescript
+ - routing : vue router
+ - state management : pinia
+ - components : element plus
+- css : tailwindcss
+- test : vitest
+- build : vite
+- dependency management : yarn
+- code quality : oxlint oxfmt eslint
+- translations : vue i18n
 
 ## component structures
 
